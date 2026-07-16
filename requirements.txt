@@ -1,5 +1,4 @@
 pycryptodome
 construct
-dtc
-python3-requests
+requests
 pillow
