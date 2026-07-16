@@ -1,0 +1,75 @@
+name: Auto Generate TWRP Device Tree From Boot Image URL
+
+on:
+  workflow_dispatch:  # 手动触发，支持输入参数
+    inputs:
+      boot_url:
+        description: 'Boot镜像直链下载地址(https开头)'
+        required: true
+        type: string
+      device_codename:
+        description: '设备代号(例如raphael,beryllium)'
+        required: true
+        type: string
+      brand_name:
+        description: 品牌名(小米/红米/OPPO等)
+        default: Xiaomi
+      model_name:
+        description: 机型对外名称
+        default: Mi Phone
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取仓库代码
+        uses: actions/checkout@v4
+
+      - name: 安装系统依赖
+        run: |
+          sudo apt update
+          sudo apt install -y python3 python3-pip dtc liblz4-tool abootimg git
+
+      - name: 安装Python依赖
+        run: |
+          python3 -m pip install -r requirements.txt
+
+      - name: 下载Boot镜像
+        env:
+          BOOT_URL: ${{ github.event.inputs.boot_url }}
+          CODENAME: ${{ github.event.inputs.device_codename }}
+        run: |
+          mkdir -p workdir
+          cd workdir
+          wget -O boot.img "${BOOT_URL}"
+
+      - name: 解包Boot镜像
+        env:
+          CODENAME: ${{ github.event.inputs.device_codename }}
+          BRAND: ${{ github.event.inputs.brand_name }}
+          MODEL: ${{ github.event.inputs.model_name }}
+        run: |
+          python3 scripts/unpack_boot.py workdir/boot.img workdir/unpacked
+
+      - name: 自动生成TWRP设备树
+        env:
+          CODENAME: ${{ github.event.inputs.device_codename }}
+          BRAND: ${{ github.event.inputs.brand_name }}
+          MODEL: ${{ github.event.inputs.model_name }}
+        run: |
+          python3 scripts/generate_device_tree.py \
+            --unpack-path workdir/unpacked \
+            --codename "${CODENAME}" \
+            --brand "${BRAND}" \
+            --model "${MODEL}" \
+            --output device_tree_${CODENAME}
+
+      - name: 打包设备树为压缩包
+        run: |
+          tar -zcvf twrp_dt_${{ github.event.inputs.device_codename }}.tar.gz device_tree_${{ github.event.inputs.device_codename }}
+
+      - name: 上传成品设备树文件
+        uses: actions/upload-artifact@v4
+        with:
+          name: TWRP-DeviceTree-${{ github.event.inputs.device_codename }}
+          path: twrp_dt_${{ github.event.inputs.device_codename }}.tar.gz
