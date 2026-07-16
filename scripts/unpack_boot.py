@@ -12,20 +12,41 @@ def unpack_boot(boot_path, out_dir):
         shutil.rmtree(out_dir)
     os.makedirs(out_dir, exist_ok=True)
 
-    # 使用abootimg解包标准Android boot.img
-    run_cmd(f"abootimg -x {boot_path} {out_dir}/bootimg.cfg {out_dir}/zImage {out_dir}/initrd.img")
+    # 强制优先 magiskboot 解包，兼容性远强于 abootimg
+    print(f"使用 magiskboot 解包 {boot_path}")
+    try:
+        run_cmd(f"magiskboot unpack {boot_path} {out_dir}/")
+    except Exception as e:
+        print(f"magiskboot 解包失败，尝试 abootimg 备选方案: {e}")
+        run_cmd(f"abootimg -x {boot_path} {out_dir}/bootimg.cfg {out_dir}/zImage {out_dir}/initrd.img")
 
-    # 解压ramdisk
+    # 解压 ramdisk，先判断文件是否存在
+    ramdisk_file = os.path.join(out_dir, "initrd.img")
     ramdisk_dir = os.path.join(out_dir, "ramdisk")
-    os.makedirs(ramdisk_dir, exist_ok=True)
-    run_cmd(f"cd {ramdisk_dir} && cpio -i -md < {out_dir}/initrd.img")
+    if os.path.exists(ramdisk_file):
+        os.makedirs(ramdisk_dir, exist_ok=True)
+        print("开始解压 ramdisk")
+        try:
+            run_cmd(f"cd {ramdisk_dir} && cpio -i -md < {ramdisk_file}")
+        except Exception as e:
+            print(f"ramdisk 解压失败，跳过: {e}")
+    else:
+        print("未检测到独立 initrd.img，跳过 ramdisk 解压步骤")
 
-    # 提取dtb
-    dtb_out = os.path.join(out_dir, "dtb")
-    os.makedirs(dtb_out, exist_ok=True)
-    run_cmd(f"dtc -I dtb -O dts {out_dir}/zImage -o {dtb_out}/device.dts")
+    # DTB 解析容错
+    dtb_file = os.path.join(out_dir, "dtb")
+    dtb_dts_out = os.path.join(out_dir, "device.dts")
+    dtc_bin = shutil.which("dtc")
+    if dtc_bin and os.path.exists(dtb_file):
+        try:
+            run_cmd(f"{dtc_bin} -I dtb -O dts {dtb_file} -o {dtb_dts_out}")
+            print("DTB 转 DTS 完成")
+        except Exception as e:
+            print(f"DTB 解析失败，跳过: {e}")
+    else:
+        print("无可用 DTB 文件或 dtc 工具，跳过DTS转换")
 
-    print(f"解包完成，输出目录: {out_dir}")
+    print(f"Boot 解包流程执行完毕，输出目录: {out_dir}")
 
 if __name__ == "__main__":
     if len(sys.argv) < 3:
